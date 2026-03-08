@@ -28,7 +28,7 @@ platform :ios do
     else
       p8_path = ENV["ASC_KEY_PATH"]
       if p8_path && !p8_path.strip.empty?
-      key_id = ENV["ASC_KEY_ID"]
+      key_id = ENV["ASC_KEY_ID"] # pragma: allowlist secret
       issuer_id = ENV["ASC_ISSUER_ID"]
       UI.user_error!("Missing ASC_KEY_ID or ASC_ISSUER_ID for ASC_KEY_PATH auth.") if [key_id, issuer_id].any? { |v| v.nil? || v.strip.empty? }
 
