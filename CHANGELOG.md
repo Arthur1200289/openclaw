@@ -46,6 +46,7 @@ Docs: https://docs.openclaw.ai
 - TUI/theme: detect light terminal backgrounds via `COLORFGBG` and pick a WCAG AA-compliant light palette, with `OPENCLAW_THEME=light|dark` override for terminals without auto-detection. (#38636) Thanks @ademczuk and @vincentkoc.
 - Agents/context-engine plugins: bootstrap runtime plugins once at embedded-run, compaction, and subagent boundaries so plugin-provided context engines and hooks load from the active workspace before runtime resolution. (#40232)
 - Config/runtime snapshots: keep secrets-runtime-resolved config and auth-profile snapshots intact after config writes so follow-up reads still see file-backed secret values while picking up the persisted config update. (#37313) thanks @bbblending.
+- Voice-call\OpenAI TTS schema parity: add missing `speed` and `instructions` fields to both the plugin JSON schema (AJV) and core Zod TTS schema so config validation accepts already-supported OpenAI TTS runtime parameters. (#39226) Thanks @ademczuk.
 
 ## 2026.3.7
 
