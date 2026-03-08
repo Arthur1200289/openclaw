@@ -13,9 +13,12 @@ const DEFAULT_PROVIDER_CAPABILITIES: ProviderCapabilities = {
 };
 
 const PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities>> = {
+  // kimi-coding uses the Anthropic-native tool schema and tool_choice format.
+  // The endpoint at api.kimi.com/coding/ accepts Anthropic framing and returns
+  // structured tool_use blocks when tools are defined with input_schema.
+  // Converting to OpenAI function format causes the model to fall back to
+  // emitting tool calls as XML text instead of structured tool_use blocks.
   "kimi-coding": {
-    anthropicToolSchemaMode: "openai-functions",
-    anthropicToolChoiceMode: "openai-string-modes",
     preserveAnthropicThinkingSignatures: false,
   },
 };
