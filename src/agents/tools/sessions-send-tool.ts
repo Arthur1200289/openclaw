@@ -13,14 +13,15 @@ import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam } from "./common.js";
 import {
   createSessionVisibilityGuard,
+  resolveEffectiveSessionToolsVisibility,
+  resolveSandboxedSessionToolContext,
+} from "./sessions-access.js";
+import {
   createAgentToAgentPolicy,
   extractAssistantText,
-  resolveEffectiveSessionToolsVisibility,
-  resolveSessionReference,
-  resolveSandboxedSessionToolContext,
-  resolveVisibleSessionReference,
   stripToolMessages,
 } from "./sessions-helpers.js";
+import { resolveSessionReference, resolveVisibleSessionReference } from "./sessions-resolution.js";
 import { buildAgentToAgentMessageContext, resolvePingPongTurns } from "./sessions-send-helpers.js";
 import { runSessionsSendA2AFlow } from "./sessions-send-tool.a2a.js";
 

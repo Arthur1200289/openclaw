@@ -9,13 +9,11 @@ import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readStringParam } from "./common.js";
 import {
   createSessionVisibilityGuard,
-  createAgentToAgentPolicy,
   resolveEffectiveSessionToolsVisibility,
-  resolveSessionReference,
   resolveSandboxedSessionToolContext,
-  resolveVisibleSessionReference,
-  stripToolMessages,
-} from "./sessions-helpers.js";
+} from "./sessions-access.js";
+import { createAgentToAgentPolicy, stripToolMessages } from "./sessions-helpers.js";
+import { resolveSessionReference, resolveVisibleSessionReference } from "./sessions-resolution.js";
 
 const SessionsHistoryToolSchema = Type.Object({
   sessionKey: Type.String(),

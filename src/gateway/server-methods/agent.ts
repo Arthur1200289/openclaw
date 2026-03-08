@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { listAgentIds } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
+import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+import { listAgentIds } from "../../agents/agent-scope.js";
 import {
   normalizeSpawnedRunMetadata,
   resolveIngressWorkspaceOverrideForSpawnedRun,
@@ -16,7 +17,10 @@ import {
   type SessionEntry,
   updateSessionStore,
 } from "../../config/sessions.js";
-import { registerAgentRunContext } from "../../infra/agent-events.js";
+import {
+  registerAgentRunContext,
+  extractSkillInvocationRouting,
+} from "../../infra/agent-events.js";
 import {
   resolveAgentDeliveryPlan,
   resolveAgentOutboundTarget,
@@ -63,7 +67,6 @@ import {
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { sessionsHandlers } from "./sessions.js";
-import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 const RESET_COMMAND_RE = /^\/(new|reset)(?:\s+([\s\S]*))?$/i;
 
@@ -175,6 +178,8 @@ function dispatchAgentRunFromGateway(params: {
   idempotencyKey: string;
   respond: GatewayRequestHandlerOptions["respond"];
   context: GatewayRequestHandlerOptions["context"];
+  skillInvocationReturnTo?: string;
+  skillInvocationCorrelationId?: string;
 }) {
   void agentCommandFromIngress(params.ingressOpts, defaultRuntime, params.context.deps)
     .then((result) => {
@@ -193,6 +198,37 @@ function dispatchAgentRunFromGateway(params: {
           payload,
         },
       });
+
+      // RFC-A2A-RESPONSE-ROUTING: Route response to returnTo session if this was a skill_invocation.
+      if (params.skillInvocationReturnTo && params.skillInvocationCorrelationId) {
+        const payloads = result?.payloads ?? [];
+        const textContent = payloads
+          .map((p: { text?: string }) => p.text)
+          .filter(Boolean)
+          .join("\n");
+        const skillResponse = {
+          kind: "skill_response" as const,
+          correlationId: params.skillInvocationCorrelationId,
+          output: textContent || result,
+          confidence: 0.5,
+          status: "completed" as const,
+          timestamp: Date.now(),
+        };
+        params.context.skillResponses.set(params.skillInvocationCorrelationId, skillResponse);
+        const sessionResponses =
+          params.context.skillResponsesBySession.get(params.skillInvocationReturnTo) ?? [];
+        sessionResponses.push(skillResponse);
+        params.context.skillResponsesBySession.set(
+          params.skillInvocationReturnTo,
+          sessionResponses,
+        );
+        params.context.nodeSendToSession(
+          params.skillInvocationReturnTo,
+          "skill_response",
+          skillResponse,
+        );
+      }
+
       // Send a second res frame (same id) so TS clients with expectFinal can wait.
       // Swift clients will typically treat the first res as the result and ignore this.
       params.respond(true, payload, undefined, { runId: params.runId });
@@ -214,6 +250,31 @@ function dispatchAgentRunFromGateway(params: {
           error,
         },
       });
+
+      // RFC-A2A-RESPONSE-ROUTING: Route error to returnTo session if this was a skill_invocation.
+      if (params.skillInvocationReturnTo && params.skillInvocationCorrelationId) {
+        const skillResponse = {
+          kind: "skill_response" as const,
+          correlationId: params.skillInvocationCorrelationId,
+          error: String(err),
+          status: "error" as const,
+          timestamp: Date.now(),
+        };
+        params.context.skillResponses.set(params.skillInvocationCorrelationId, skillResponse);
+        const sessionResponses =
+          params.context.skillResponsesBySession.get(params.skillInvocationReturnTo) ?? [];
+        sessionResponses.push(skillResponse);
+        params.context.skillResponsesBySession.set(
+          params.skillInvocationReturnTo,
+          sessionResponses,
+        );
+        params.context.nodeSendToSession(
+          params.skillInvocationReturnTo,
+          "skill_response",
+          skillResponse,
+        );
+      }
+
       params.respond(false, payload, error, {
         runId: params.runId,
         error: formatForLog(err),
@@ -309,6 +370,31 @@ export const agentHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
         return;
       }
+    }
+
+    // Inject timestamp into messages that don't already have one.
+    // Channel messages (Discord, Telegram, etc.) get timestamps via envelope
+    // formatting in a separate code path — they never reach this handler.
+    // See: https://github.com/moltbot/moltbot/issues/3658
+    message = injectTimestamp(message, timestampOptsFromConfig(cfg));
+
+    // RFC-A2A-RESPONSE-ROUTING: Parse skill_invocation for A2A response routing.
+    // Extract correlationId, returnTo from skill_invocation messages to route
+    // responses back to the caller session.
+    let skillInvocationCorrelationId: string | undefined;
+    let skillInvocationReturnTo: string | undefined;
+    try {
+      const parsed = JSON.parse(message);
+      if (parsed?.kind === "skill_invocation") {
+        if (typeof parsed.correlationId === "string" && parsed.correlationId.trim()) {
+          skillInvocationCorrelationId = parsed.correlationId.trim();
+        }
+        if (typeof parsed.returnTo === "string" && parsed.returnTo.trim()) {
+          skillInvocationReturnTo = parsed.returnTo.trim();
+        }
+      }
+    } catch {
+      // Not JSON or not skill_invocation - ignore
     }
 
     const isKnownGatewayChannel = (value: string): boolean => isGatewayMessageChannel(value);
@@ -535,7 +621,18 @@ export const agentHandlers: GatewayRequestHandlers = {
           bestEffortDeliver = true;
         }
       }
-      registerAgentRunContext(idem, { sessionKey: canonicalSessionKey });
+      // RFC-A2A-RESPONSE-ROUTING: Extract response routing from skill_invocation
+      const routing = extractSkillInvocationRouting(request.message);
+      if (routing) {
+        registerAgentRunContext(idem, {
+          sessionKey: canonicalSessionKey,
+          returnTo: routing.returnTo,
+          correlationId: routing.correlationId,
+          timeout: routing.timeout,
+        });
+      } else {
+        registerAgentRunContext(idem, { sessionKey: canonicalSessionKey });
+      }
     }
 
     const runId = idem;
@@ -715,6 +812,8 @@ export const agentHandlers: GatewayRequestHandlers = {
       idempotencyKey: idem,
       respond,
       context,
+      skillInvocationReturnTo,
+      skillInvocationCorrelationId,
     });
   },
   "agent.identity.get": ({ params, respond }) => {

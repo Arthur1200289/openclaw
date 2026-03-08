@@ -684,7 +684,15 @@ export const MemorySearchSchema = z
   })
   .strict()
   .optional();
-export { AgentModelSchema };
+
+export const AgentRestrictionsSchema = z
+  .object({
+    allowedChatTypes: z
+      .array(z.union([z.literal("direct"), z.literal("group"), z.literal("channel")]))
+      .optional(),
+  })
+  .strict()
+  .optional();
 
 const AgentRuntimeAcpSchema = z
   .object({
@@ -712,6 +720,8 @@ const AgentRuntimeSchema = z
   ])
   .optional();
 
+export { AgentModelSchema };
+
 export const AgentEntrySchema = z
   .object({
     id: z.string(),
@@ -726,6 +736,7 @@ export const AgentEntrySchema = z
     heartbeat: HeartbeatSchema,
     identity: IdentitySchema,
     groupChat: GroupChatSchema,
+    restrictions: AgentRestrictionsSchema,
     subagents: z
       .object({
         allowAgents: z.array(z.string()).optional(),
