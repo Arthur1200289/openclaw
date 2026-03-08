@@ -14,9 +14,11 @@ describe("resolveProviderCapabilities", () => {
     expect(resolveProviderCapabilities("kimi-coding")).toEqual(
       resolveProviderCapabilities("kimi-code"),
     );
+    // kimi-coding uses native Anthropic tool schema/choice format; only
+    // thinking signature preservation differs from the default.
     expect(resolveProviderCapabilities("kimi-code")).toEqual({
-      anthropicToolSchemaMode: "openai-functions",
-      anthropicToolChoiceMode: "openai-string-modes",
+      anthropicToolSchemaMode: "native",
+      anthropicToolChoiceMode: "native",
       preserveAnthropicThinkingSignatures: false,
     });
   });
