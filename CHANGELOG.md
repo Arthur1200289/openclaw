@@ -2,6 +2,16 @@
 
 Docs: https://docs.openclaw.ai
 
+## Unreleased
+
+### Changes
+
+### Breaking
+
+### Fixes
+
+- Agents/auth errors: show the provider-specific env var name (e.g. `ANTHROPIC_API_KEY`) in the missing-key error instead of dumping internal auth-store paths. (#31544)
+
 ## 2026.3.8
 
 ### Changes
