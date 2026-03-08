@@ -2,6 +2,16 @@
 
 Docs: https://docs.openclaw.ai
 
+## Unreleased
+
+### Changes
+
+### Breaking
+
+### Fixes
+
+- iMessage/media: stop injecting `<media:image>` placeholder text into media-only sends, which was delivered to the recipient as visible message text. (#40252)
+
 ## 2026.3.8
 
 ### Changes
