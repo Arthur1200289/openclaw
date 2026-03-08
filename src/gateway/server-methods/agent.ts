@@ -484,7 +484,9 @@ export const agentHandlers: GatewayRequestHandlers = {
         request.accountId,
       );
       const explicitSessionThreadId = resolveFirstTrimmedString(request.threadId);
-      const explicitRouteProvided = Boolean(explicitSessionChannel || explicitSessionTo);
+      const explicitRouteProvided = Boolean(
+        explicitSessionChannel || explicitSessionTo || explicitSessionAccountId,
+      );
       const deliveryFields = normalizeSessionDeliveryFields({
         channel: entry?.channel,
         lastChannel: explicitSessionChannel ?? entry?.lastChannel,
