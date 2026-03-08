@@ -542,6 +542,64 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("clears stale thread delivery when a requested session moves to a non-thread route", async () => {
+    mocks.updateSessionStore.mockClear();
+    mocks.agentCommand.mockClear();
+    mockMainSessionEntry({
+      sessionId: "existing-session-id",
+      lastChannel: "telegram",
+      lastTo: "123456",
+      lastAccountId: "default",
+      lastThreadId: "777777",
+      deliveryContext: {
+        channel: "telegram",
+        to: "123456",
+        accountId: "default",
+        threadId: "777777",
+      },
+    });
+
+    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    await invokeAgent(
+      {
+        message: "move this run",
+        sessionKey: "agent:main:main",
+        channel: "telegram",
+        to: "987654",
+        accountId: "default",
+        deliver: true,
+        idempotencyKey: "test-clear-stale-thread-delivery",
+      },
+      { reqId: "clear-stale-thread-delivery-1" },
+    );
+
+    expect(mocks.updateSessionStore).toHaveBeenCalled();
+    const updater = mocks.updateSessionStore.mock.calls.at(-1)?.[1] as
+      | ((store: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>)
+      | undefined;
+    expect(updater).toBeTypeOf("function");
+    const store: Record<string, unknown> = {};
+    const persisted = await updater!(store);
+    expect(persisted ?? (store["agent:main:main"] as Record<string, unknown> | undefined)).toEqual(
+      expect.objectContaining({
+        deliveryContext: {
+          channel: "telegram",
+          to: "987654",
+          accountId: "default",
+        },
+        lastChannel: "telegram",
+        lastTo: "987654",
+        lastAccountId: "default",
+        lastThreadId: undefined,
+      }),
+    );
+  });
+
   it("handles missing cliSessionIds gracefully", async () => {
     mockMainSessionEntry({});
 

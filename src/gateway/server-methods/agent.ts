@@ -484,16 +484,17 @@ export const agentHandlers: GatewayRequestHandlers = {
         request.accountId,
       );
       const explicitSessionThreadId = resolveFirstTrimmedString(request.threadId);
+      const explicitRouteProvided = Boolean(explicitSessionChannel || explicitSessionTo);
       const deliveryFields = normalizeSessionDeliveryFields({
         channel: entry?.channel,
         lastChannel: explicitSessionChannel ?? entry?.lastChannel,
         lastTo: explicitSessionTo ?? entry?.lastTo,
         lastAccountId: explicitSessionAccountId ?? entry?.lastAccountId,
         lastThreadId:
-          explicitSessionThreadId ??
-          entry?.lastThreadId ??
-          entry?.deliveryContext?.threadId ??
-          entry?.origin?.threadId,
+          explicitSessionThreadId ||
+          (explicitRouteProvided
+            ? undefined
+            : (entry?.lastThreadId ?? entry?.deliveryContext?.threadId ?? entry?.origin?.threadId)),
         deliveryContext:
           explicitSessionChannel ||
           explicitSessionTo ||
@@ -520,7 +521,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         lastChannel: deliveryFields.lastChannel ?? entry?.lastChannel,
         lastTo: deliveryFields.lastTo ?? entry?.lastTo,
         lastAccountId: deliveryFields.lastAccountId ?? entry?.lastAccountId,
-        lastThreadId: deliveryFields.lastThreadId ?? entry?.lastThreadId,
+        lastThreadId: deliveryFields.lastThreadId,
         modelOverride: entry?.modelOverride,
         providerOverride: entry?.providerOverride,
         label: labelValue,
