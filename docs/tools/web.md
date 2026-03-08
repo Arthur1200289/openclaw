@@ -42,14 +42,14 @@ See [Brave Search setup](/brave-search) and [Perplexity Search setup](/perplexit
 
 The table above is alphabetical. If no `provider` is explicitly set, runtime auto-detection checks providers in this order:
 
-1. **Brave** — `BRAVE_API_KEY` env var or `tools.web.search.apiKey` config
-2. **Gemini** — `GEMINI_API_KEY` env var or `tools.web.search.gemini.apiKey` config
-3. **Kimi** — `KIMI_API_KEY` / `MOONSHOT_API_KEY` env var or `tools.web.search.kimi.apiKey` config
-4. **Exa** — `EXA_API_KEY` env var or `tools.web.search.exa.apiKey` config
-5. **Perplexity** — `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY`, or `tools.web.search.perplexity.apiKey` config
-6. **Grok** — `XAI_API_KEY` env var or `tools.web.search.grok.apiKey` config
+1. **Perplexity** — `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY`, or `tools.web.search.perplexity.apiKey` config
+2. **Brave** — `BRAVE_API_KEY` env var or `tools.web.search.apiKey` config
+3. **Gemini** — `GEMINI_API_KEY` env var or `tools.web.search.gemini.apiKey` config
+4. **Grok** — `XAI_API_KEY` env var or `tools.web.search.grok.apiKey` config
+5. **Kimi** — `KIMI_API_KEY` / `MOONSHOT_API_KEY` env var or `tools.web.search.kimi.apiKey` config
+6. **Exa** — `EXA_API_KEY` env var or `tools.web.search.exa.apiKey` config
 
-If no keys are found, it falls back to Brave (you'll get a missing-key error prompting you to configure one).
+If no keys are found, it falls back to Perplexity (you'll get a missing-key error prompting you to configure one).
 
 ## Setting up web search
 
