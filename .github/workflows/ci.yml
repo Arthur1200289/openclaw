@@ -304,6 +304,9 @@ jobs:
           python -m pip install pre-commit
 
       - name: Detect secrets
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
 
@@ -316,15 +319,15 @@ jobs:
           # Note: github.event.pull_request.base.sha can be stale if the base branch advanced.
           # For secret scanning we want the current merge base used by the PR merge ref.
           BASE=""
-          BASE_BRANCH="${{ github.event.pull_request.base.ref }}"
+          BASE_BRANCH="${PR_BASE_REF:-}"
           if [ -n "$BASE_BRANCH" ]; then
             git fetch --no-tags --depth=50 origin "$BASE_BRANCH" || true
             if git rev-parse --verify "FETCH_HEAD^{commit}" >/dev/null 2>&1; then
               BASE="$(git rev-parse FETCH_HEAD)"
             fi
           fi
-          if [ -z "$BASE" ] && git rev-parse --verify "${{ github.event.pull_request.base.sha }}^{commit}" >/dev/null 2>&1; then
-            BASE="${{ github.event.pull_request.base.sha }}"
+          if [ -z "$BASE" ] && [ -n "${PR_BASE_SHA:-}" ] && git rev-parse --verify "${PR_BASE_SHA}^{commit}" >/dev/null 2>&1; then
+            BASE="$PR_BASE_SHA"
           fi
 
           changed_files=()
