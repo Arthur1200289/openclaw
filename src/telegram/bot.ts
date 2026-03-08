@@ -41,7 +41,7 @@ import { buildTelegramGroupPeerId, resolveTelegramStreamMode } from "./bot/helpe
 import { resolveTelegramFetch } from "./fetch.js";
 import { createTelegramSendChatActionHandler } from "./sendchataction-401-backoff.js";
 import { getTelegramSequentialKey } from "./sequential-key.js";
-import { createTelegramThreadBindingManager } from "./thread-bindings.js";
+import type { EmitInboundUserMessage } from '../gateway/server-chat.js';
 
 export type TelegramBotOptions = {
   token: string;
@@ -62,6 +62,7 @@ export type TelegramBotOptions = {
     mediaGroupFlushMs?: number;
     textFragmentGapMs?: number;
   };
+  onInboundMessage?: EmitInboundUserMessage;
 };
 
 export { getTelegramSequentialKey };
@@ -367,6 +368,7 @@ export function createTelegramBot(opts: TelegramBotOptions) {
     streamMode,
     textLimit,
     opts,
+    onInboundMessage: opts.onInboundMessage,
   });
 
   registerTelegramNativeCommands({

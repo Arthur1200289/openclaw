@@ -20,6 +20,7 @@ import type {
   ChannelSetupInput,
   ChannelStatusIssue,
 } from "./types.core.js";
+import type { EmitInboundUserMessage } from '../../gateway/server-chat.js';
 
 export type ChannelSetupAdapter = {
   resolveAccountId?: (params: {
@@ -236,6 +237,7 @@ export type ChannelGatewayContext<ResolvedAccount = unknown> = {
    * @see {@link https://docs.openclaw.ai/plugins/developing-plugins | Plugin SDK documentation}
    */
   channelRuntime?: PluginRuntime["channel"];
+  onInboundMessage?: EmitInboundUserMessage;
 };
 
 export type ChannelLogoutResult = {
