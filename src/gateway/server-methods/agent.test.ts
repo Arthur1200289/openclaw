@@ -79,7 +79,7 @@ vi.mock("../../utils/delivery-context.js", async () => {
   );
   return {
     ...actual,
-    normalizeSessionDeliveryFields: () => ({}),
+    normalizeSessionDeliveryFields: actual.normalizeSessionDeliveryFields,
   };
 });
 
@@ -113,8 +113,10 @@ function captureUpdatedMainEntry() {
   let capturedEntry: Record<string, unknown> | undefined;
   mocks.updateSessionStore.mockImplementation(async (_path, updater) => {
     const store: Record<string, unknown> = {};
-    await updater(store);
-    capturedEntry = store["agent:main:main"] as Record<string, unknown>;
+    const result = await updater(store);
+    capturedEntry =
+      (result as Record<string, unknown> | undefined) ??
+      (store["agent:main:main"] as Record<string, unknown> | undefined);
   });
   return () => capturedEntry;
 }
@@ -488,6 +490,56 @@ describe("gateway agent handler", () => {
     expect(callArgs.channel).toBe("telegram");
     expect(callArgs.messageChannel).toBe("webchat");
     expect(callArgs.runContext?.messageChannel).toBe("webchat");
+  });
+
+  it("persists explicit delivery targets on requested agent sessions", async () => {
+    mocks.updateSessionStore.mockClear();
+    mocks.agentCommand.mockClear();
+    mockMainSessionEntry({
+      sessionId: "existing-session-id",
+    });
+
+    mocks.updateSessionStore.mockResolvedValue(undefined);
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    await invokeAgent(
+      {
+        message: "bind this run",
+        sessionKey: "agent:main:main",
+        channel: "telegram",
+        to: "123456",
+        accountId: "default",
+        threadId: "777777",
+        deliver: true,
+        idempotencyKey: "test-persist-explicit-delivery",
+      },
+      { reqId: "persist-explicit-delivery-1" },
+    );
+
+    expect(mocks.updateSessionStore).toHaveBeenCalled();
+    const updater = mocks.updateSessionStore.mock.calls.at(-1)?.[1] as
+      | ((store: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>)
+      | undefined;
+    expect(updater).toBeTypeOf("function");
+    const store: Record<string, unknown> = {};
+    const persisted = await updater!(store);
+    expect(persisted ?? (store["agent:main:main"] as Record<string, unknown> | undefined)).toEqual(
+      expect.objectContaining({
+        deliveryContext: {
+          channel: "telegram",
+          to: "123456",
+          accountId: "default",
+          threadId: "777777",
+        },
+        lastChannel: "telegram",
+        lastTo: "123456",
+        lastAccountId: "default",
+        lastThreadId: "777777",
+      }),
+    );
   });
 
   it("handles missing cliSessionIds gracefully", async () => {

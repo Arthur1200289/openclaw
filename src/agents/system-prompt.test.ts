@@ -263,13 +263,21 @@ describe("buildAgentSystemPrompt", () => {
       'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent',
     );
     expect(prompt).toContain(
-      'On Discord, default ACP harness requests to thread-bound persistent sessions (`thread: true`, `mode: "session"`)',
+      'On thread-capable channels, default ACP harness requests to thread-bound persistent sessions (`thread: true`, `mode: "session"`)',
+    );
+    expect(prompt).toContain("If the current message is already inside a topic/thread");
+    expect(prompt).toContain("When a channel binding adapter supports child placement");
+    expect(prompt).toContain(
+      'call `sessions_spawn` (`runtime: "acp"`, `thread: true`, `mode: "session"`) before checking old ACP runtime state or claiming binding is unsupported',
+    );
+    expect(prompt).toContain(
+      "Do not rely on earlier conversation turns that said ACP binding was unsupported",
     );
     expect(prompt).toContain(
       "do not route ACP harness requests through `subagents`/`agents_list` or local PTY exec flows",
     );
     expect(prompt).toContain(
-      'do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path',
+      'do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single binding path',
     );
   });
 
