@@ -31,6 +31,14 @@ export const SEARCH_PROVIDER_OPTIONS: readonly SearchProviderEntry[] = [
     signupUrl: "https://brave.com/search/api/",
   },
   {
+    value: "exa",
+    label: "Exa (neural search)",
+    hint: "Neural search · content snippets",
+    envKeys: ["EXA_API_KEY"],
+    placeholder: "your-exa-key",
+    signupUrl: "https://exa.ai/",
+  },
+  {
     value: "gemini",
     label: "Gemini (Google Search)",
     hint: "Google Search grounding · AI-synthesized",
@@ -61,14 +69,6 @@ export const SEARCH_PROVIDER_OPTIONS: readonly SearchProviderEntry[] = [
     envKeys: ["PERPLEXITY_API_KEY"],
     placeholder: "pplx-...",
     signupUrl: "https://www.perplexity.ai/settings/api",
-  },
-  {
-    value: "exa",
-    label: "Exa (neural search)",
-    hint: "Neural search · content snippets",
-    envKeys: ["EXA_API_KEY"],
-    placeholder: "your-exa-key",
-    signupUrl: "https://exa.ai/",
   },
 ] as const;
 
