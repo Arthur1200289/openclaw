@@ -522,6 +522,24 @@ export async function runOnboardingWizard(
     });
   }
 
+  // Image generation (SGLang-Diffusion) — optional tool integration
+  if (flow !== "quickstart") {
+    const setupImageGen = await prompter.confirm({
+      message: "Configure image generation? (SGLang-Diffusion)",
+      initialValue: false,
+    });
+    if (setupImageGen) {
+      const { promptAndConfigureSglangDiffusion } =
+        await import("../commands/sglang-diffusion-setup.js");
+      const { config: updatedConfig } = await promptAndConfigureSglangDiffusion({
+        cfg: nextConfig,
+        prompter,
+      });
+      nextConfig = updatedConfig;
+      await prompter.note("SGLang-Diffusion image generation configured.", "Image Generation");
+    }
+  }
+
   if (opts.skipSkills) {
     await prompter.note("Skipping skills setup.", "Skills");
   } else {
