@@ -2,6 +2,12 @@
 
 Docs: https://docs.openclaw.ai
 
+## Unreleased
+
+### Fixes
+
+- Discord/voice: catch `ffprobe` ENOENT in `getVoiceMessageMetadata` so a missing ffprobe binary returns fallback duration (0) and placeholder waveform instead of crashing the agent WebSocket. (#40382)
+
 ## 2026.3.8
 
 ### Changes
