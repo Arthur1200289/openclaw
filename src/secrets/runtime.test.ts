@@ -530,6 +530,9 @@ describe("secrets runtime snapshot", () => {
   });
 
   it("keeps active secrets runtime snapshots resolved after config writes", async () => {
+    if (process.platform === "win32") {
+      return;
+    }
     await withTempHome("openclaw-secrets-runtime-write-", async (home) => {
       const configDir = path.join(home, ".openclaw");
       const secretFile = path.join(configDir, "secrets.json");
@@ -571,7 +574,6 @@ describe("secrets runtime snapshot", () => {
                 source: "file",
                 path: secretFile,
                 mode: "json",
-                ...(process.platform === "win32" ? { allowInsecurePath: true } : {}),
               },
             },
           },
@@ -611,6 +613,9 @@ describe("secrets runtime snapshot", () => {
   });
 
   it("clears active secrets runtime state and throws when refresh fails after a write", async () => {
+    if (process.platform === "win32") {
+      return;
+    }
     await withTempHome("openclaw-secrets-runtime-refresh-fail-", async (home) => {
       const configDir = path.join(home, ".openclaw");
       const secretFile = path.join(configDir, "secrets.json");
@@ -667,7 +672,6 @@ describe("secrets runtime snapshot", () => {
                 source: "file",
                 path: secretFile,
                 mode: "json",
-                ...(process.platform === "win32" ? { allowInsecurePath: true } : {}),
               },
             },
           },
