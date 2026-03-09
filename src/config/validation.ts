@@ -33,11 +33,208 @@ type AllowedValuesCollection = {
   hasValues: boolean;
 };
 
+type UnknownKeyIssue = {
+  path: string;
+  pathSegments: Array<string | number>;
+  keys: string[];
+};
+
+const MAX_UNKNOWN_KEY_STRIP_PASSES = 3;
+
 function toIssueRecord(value: unknown): UnknownIssueRecord | null {
   if (!value || typeof value !== "object") {
     return null;
   }
   return value as UnknownIssueRecord;
+}
+
+function toIssuePathSegments(issue: unknown): Array<string | number> {
+  const record = toIssueRecord(issue);
+  if (!Array.isArray(record?.path)) {
+    return [];
+  }
+  return record.path.filter((segment): segment is string | number => {
+    const segmentType = typeof segment;
+    return segmentType === "string" || segmentType === "number";
+  });
+}
+
+function toIssuePathLabel(issue: unknown): string {
+  return toIssuePathSegments(issue).join(".");
+}
+
+function toUnknownKeyIssue(issue: unknown): UnknownKeyIssue | null {
+  const record = toIssueRecord(issue);
+  if (record?.code !== "unrecognized_keys") {
+    return null;
+  }
+  if (!Array.isArray(record.keys)) {
+    return null;
+  }
+  const keys = record.keys.filter((entry): entry is string => typeof entry === "string");
+  if (keys.length === 0) {
+    return null;
+  }
+  const pathSegments = toIssuePathSegments(issue);
+  return {
+    path: pathSegments.join("."),
+    pathSegments,
+    keys,
+  };
+}
+
+function collectUnknownKeyIssues(issues: ReadonlyArray<unknown>): UnknownKeyIssue[] {
+  const collected: UnknownKeyIssue[] = [];
+  for (const issue of issues) {
+    const unknownKeyIssue = toUnknownKeyIssue(issue);
+    if (!unknownKeyIssue) {
+      continue;
+    }
+    collected.push(unknownKeyIssue);
+  }
+  return collected;
+}
+
+function resolveIssuePathObject(
+  root: unknown,
+  pathSegments: Array<string | number>,
+): Record<string, unknown> | null {
+  let current: unknown = root;
+  for (const segment of pathSegments) {
+    if (typeof segment === "number") {
+      if (!Array.isArray(current)) {
+        return null;
+      }
+      current = current[segment];
+      continue;
+    }
+    if (!isRecord(current)) {
+      return null;
+    }
+    current = current[segment];
+  }
+  return isRecord(current) ? current : null;
+}
+
+function formatUnknownKeysWarning(issue: UnknownKeyIssue): ConfigValidationIssue {
+  const keyList = issue.keys.map((key) => `"${key}"`).join(", ");
+  return {
+    path: issue.path,
+    message:
+      issue.keys.length === 1
+        ? `unknown config key ignored: ${keyList}`
+        : `unknown config keys ignored: ${keyList}`,
+  };
+}
+
+function stripUnknownKeysWithWarnings(raw: unknown): {
+  sanitizedRaw: unknown;
+  warnings: ConfigValidationIssue[];
+} {
+  let sanitizedRaw = raw;
+  let cloned = false;
+  const warnings: ConfigValidationIssue[] = [];
+  const warningKeys = new Set<string>();
+
+  for (let pass = 0; pass < MAX_UNKNOWN_KEY_STRIP_PASSES; pass += 1) {
+    const parsed = OpenClawSchema.safeParse(sanitizedRaw);
+    if (parsed.success) {
+      if (!cloned) {
+        return { sanitizedRaw: raw, warnings: [] };
+      }
+      return { sanitizedRaw, warnings };
+    }
+
+    const unknownKeyIssues = collectUnknownKeyIssues(parsed.error.issues);
+    if (unknownKeyIssues.length === 0) {
+      if (!cloned) {
+        return { sanitizedRaw: raw, warnings: [] };
+      }
+      return { sanitizedRaw, warnings };
+    }
+
+    if (!cloned) {
+      sanitizedRaw = structuredClone(raw);
+      cloned = true;
+    }
+
+    let removedInPass = false;
+    for (const issue of unknownKeyIssues) {
+      const target = resolveIssuePathObject(sanitizedRaw, issue.pathSegments);
+      if (!target) {
+        continue;
+      }
+      let removedFromIssue = false;
+      for (const key of issue.keys) {
+        if (!Object.prototype.hasOwnProperty.call(target, key)) {
+          continue;
+        }
+        delete target[key];
+        removedFromIssue = true;
+      }
+      if (!removedFromIssue) {
+        continue;
+      }
+      removedInPass = true;
+      const warning = formatUnknownKeysWarning(issue);
+      const warningKey = `${warning.path}\u0000${warning.message}`;
+      if (warningKeys.has(warningKey)) {
+        continue;
+      }
+      warningKeys.add(warningKey);
+      warnings.push(warning);
+    }
+
+    if (!removedInPass) {
+      // If no reported key could be removed, fail closed with the current payload.
+      break;
+    }
+  }
+
+  return { sanitizedRaw, warnings };
+}
+
+function setOwnConfigProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+function mergeValidatedConfigWithUnknownRawKeys(validated: unknown, raw: unknown): unknown {
+  if (Array.isArray(validated)) {
+    if (!Array.isArray(raw)) {
+      return validated;
+    }
+    return validated.map((entry, index) =>
+      mergeValidatedConfigWithUnknownRawKeys(entry, raw[index]),
+    );
+  }
+
+  if (isRecord(validated)) {
+    if (!isRecord(raw)) {
+      return validated;
+    }
+    const merged: Record<string, unknown> = {};
+    for (const [key, rawValue] of Object.entries(raw)) {
+      if (Object.prototype.hasOwnProperty.call(validated, key)) {
+        continue;
+      }
+      setOwnConfigProperty(merged, key, rawValue);
+    }
+    for (const [key, validatedValue] of Object.entries(validated)) {
+      setOwnConfigProperty(
+        merged,
+        key,
+        mergeValidatedConfigWithUnknownRawKeys(validatedValue, raw[key]),
+      );
+    }
+    return merged;
+  }
+
+  return validated;
 }
 
 function collectAllowedValuesFromIssue(issue: unknown): AllowedValuesCollection {
@@ -116,14 +313,7 @@ function collectAllowedValuesFromUnknownIssue(issue: unknown): unknown[] {
 
 function mapZodIssueToConfigIssue(issue: unknown): ConfigValidationIssue {
   const record = toIssueRecord(issue);
-  const path = Array.isArray(record?.path)
-    ? record.path
-        .filter((segment): segment is string | number => {
-          const segmentType = typeof segment;
-          return segmentType === "string" || segmentType === "number";
-        })
-        .join(".")
-    : "";
+  const path = toIssuePathLabel(issue);
   const message = typeof record?.message === "string" ? record.message : "Invalid input";
   const allowedValuesSummary = summarizeAllowedValues(collectAllowedValuesFromUnknownIssue(issue));
 
@@ -298,27 +488,39 @@ type ValidateConfigWithPluginsResult =
     };
 
 export function validateConfigObjectWithPlugins(raw: unknown): ValidateConfigWithPluginsResult {
-  return validateConfigObjectWithPluginsBase(raw, { applyDefaults: true });
+  return validateConfigObjectWithPluginsBase(raw, {
+    applyDefaults: true,
+    preserveUnknownKeys: false,
+  });
 }
 
 export function validateConfigObjectRawWithPlugins(raw: unknown): ValidateConfigWithPluginsResult {
-  return validateConfigObjectWithPluginsBase(raw, { applyDefaults: false });
+  return validateConfigObjectWithPluginsBase(raw, {
+    applyDefaults: false,
+    preserveUnknownKeys: true,
+  });
 }
 
 function validateConfigObjectWithPluginsBase(
   raw: unknown,
-  opts: { applyDefaults: boolean },
+  opts: { applyDefaults: boolean; preserveUnknownKeys: boolean },
 ): ValidateConfigWithPluginsResult {
-  const base = opts.applyDefaults ? validateConfigObject(raw) : validateConfigObjectRaw(raw);
+  const { sanitizedRaw, warnings: unknownKeyWarnings } = stripUnknownKeysWithWarnings(raw);
+  const base = opts.applyDefaults
+    ? validateConfigObject(sanitizedRaw)
+    : validateConfigObjectRaw(sanitizedRaw);
   if (!base.ok) {
-    return { ok: false, issues: base.issues, warnings: [] };
+    return { ok: false, issues: base.issues, warnings: unknownKeyWarnings };
   }
 
   const config = base.config;
+  const configForReturn = opts.preserveUnknownKeys
+    ? (mergeValidatedConfigWithUnknownRawKeys(config, raw) as OpenClawConfig)
+    : config;
   const issues: ConfigValidationIssue[] = [];
-  const warnings: ConfigValidationIssue[] = [];
+  const warnings: ConfigValidationIssue[] = [...unknownKeyWarnings];
   const hasExplicitPluginsConfig =
-    isRecord(raw) && Object.prototype.hasOwnProperty.call(raw, "plugins");
+    isRecord(sanitizedRaw) && Object.prototype.hasOwnProperty.call(sanitizedRaw, "plugins");
 
   const resolvePluginConfigIssuePath = (pluginId: string, errorPath: string): string => {
     const base = `plugins.entries.${pluginId}.config`;
@@ -458,7 +660,7 @@ function validateConfigObjectWithPluginsBase(
     if (issues.length > 0) {
       return { ok: false, issues, warnings };
     }
-    return { ok: true, config, warnings };
+    return { ok: true, config: configForReturn, warnings };
   }
 
   const { registry } = ensureRegistry();
@@ -600,5 +802,5 @@ function validateConfigObjectWithPluginsBase(
     return { ok: false, issues, warnings };
   }
 
-  return { ok: true, config, warnings };
+  return { ok: true, config: configForReturn, warnings };
 }

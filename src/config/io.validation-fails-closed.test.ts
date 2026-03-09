@@ -8,7 +8,7 @@ describe("config validation fail-closed behavior", () => {
     vi.restoreAllMocks();
   });
 
-  it("throws INVALID_CONFIG instead of returning an empty config", async () => {
+  it("ignores unknown keys with warnings instead of failing startup", async () => {
     await withTempHomeConfig(
       {
         agents: { list: [{ id: "main" }] },
@@ -21,7 +21,42 @@ describe("config validation fail-closed behavior", () => {
         },
       },
       async () => {
-        const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const cfg = loadConfig();
+        expect(cfg.channels?.whatsapp?.dmPolicy).toBe("allowlist");
+        expect(cfg.channels?.whatsapp?.allowFrom).toEqual(["+1234567890"]);
+        expect(warnSpy).toHaveBeenCalled();
+        const warnedText = warnSpy.mock.calls.map((call) => String(call[0] ?? "")).join("\n");
+        expect(warnedText.toLowerCase()).toContain("unknown config key ignored");
+      },
+    );
+  });
+
+  it("ignores unknown keys that include surrounding whitespace in the key name", async () => {
+    await withTempHomeConfig(
+      {
+        agents: { list: [{ id: "main" }] },
+        " nope ": true,
+      },
+      async () => {
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const cfg = loadConfig();
+        expect(cfg.agents?.list?.[0]?.id).toBe("main");
+        expect(warnSpy).toHaveBeenCalled();
+        const warnedText = warnSpy.mock.calls.map((call) => String(call[0] ?? "")).join("\n");
+        expect(warnedText).toContain('" nope "');
+      },
+    );
+  });
+
+  it("still throws INVALID_CONFIG for invalid known fields", async () => {
+    await withTempHomeConfig(
+      {
+        gateway: { port: -1 },
+        agents: { list: [{ id: "main" }] },
+      },
+      async () => {
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
         let thrown: unknown;
         try {
           loadConfig();
@@ -31,7 +66,33 @@ describe("config validation fail-closed behavior", () => {
 
         expect(thrown).toBeInstanceOf(Error);
         expect((thrown as { code?: string } | undefined)?.code).toBe("INVALID_CONFIG");
-        expect(spy).toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalled();
+      },
+    );
+  });
+
+  it("logs unknown-key warnings even when invalid known fields still fail closed", async () => {
+    await withTempHomeConfig(
+      {
+        nope: true,
+        gateway: { port: -1 },
+        agents: { list: [{ id: "main" }] },
+      },
+      async () => {
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        let thrown: unknown;
+        try {
+          loadConfig();
+        } catch (err) {
+          thrown = err;
+        }
+
+        expect(thrown).toBeInstanceOf(Error);
+        expect((thrown as { code?: string } | undefined)?.code).toBe("INVALID_CONFIG");
+        expect(errorSpy).toHaveBeenCalled();
+        const warnedText = warnSpy.mock.calls.map((call) => String(call[0] ?? "")).join("\n");
+        expect(warnedText.toLowerCase()).toContain("unknown config key ignored");
       },
     );
   });
