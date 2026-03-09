@@ -30,6 +30,7 @@ type EventHandlerContext = {
   isLocalRunId?: (runId: string) => boolean;
   forgetLocalRunId?: (runId: string) => void;
   clearLocalRunIds?: () => void;
+  onUsageUpdate?: (data: Record<string, unknown>) => void;
 };
 
 export function createEventHandlers(context: EventHandlerContext) {
@@ -43,6 +44,7 @@ export function createEventHandlers(context: EventHandlerContext) {
     isLocalRunId,
     forgetLocalRunId,
     clearLocalRunIds,
+    onUsageUpdate,
   } = context;
   const finalizedRuns = new Map<string, number>();
   const sessionRuns = new Map<string, number>();
@@ -112,6 +114,11 @@ export function createEventHandlers(context: EventHandlerContext) {
       setActivityStatus(params.status);
     }
     void refreshSessionInfo?.();
+    // Schedule a follow-up refresh after the live-usage freshness guard
+    // expires so authoritative persisted data replaces live values.
+    if (params.wasActiveRun && state.liveUsageUpdatedAt > 0) {
+      setTimeout(() => void refreshSessionInfo?.(), 6_000);
+    }
   };
 
   const terminateRun = (params: {
@@ -126,6 +133,11 @@ export function createEventHandlers(context: EventHandlerContext) {
       setActivityStatus(params.status);
     }
     void refreshSessionInfo?.();
+    // Schedule a follow-up refresh after the live-usage freshness guard
+    // expires so authoritative persisted data replaces live values.
+    if (params.wasActiveRun && state.liveUsageUpdatedAt > 0) {
+      setTimeout(() => void refreshSessionInfo?.(), 6_000);
+    }
   };
 
   const hasConcurrentActiveRun = (runId: string) => {
@@ -315,6 +327,13 @@ export function createEventHandlers(context: EventHandlerContext) {
         }
       }
       tui.requestRender();
+      return;
+    }
+    if (evt.stream === "usage") {
+      if (isActiveRun && onUsageUpdate) {
+        onUsageUpdate(evt.data ?? {});
+        tui.requestRender();
+      }
       return;
     }
     if (evt.stream === "lifecycle") {
