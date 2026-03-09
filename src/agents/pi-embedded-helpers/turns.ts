@@ -8,10 +8,105 @@ type AnthropicContentBlock = {
   toolUseId?: string;
 };
 
+type AnthropicAssistantMessage = Extract<AgentMessage, { role: "assistant" }>;
+type AnthropicUserMessage = Extract<AgentMessage, { role: "user" }>;
+
+type ToolPairStripResult = {
+  assistantMessage: AnthropicAssistantMessage;
+  userMessage: AnthropicUserMessage;
+};
+
+function withFallbackAssistantContent(
+  message: AnthropicAssistantMessage,
+  content: AnthropicContentBlock[],
+): AnthropicAssistantMessage {
+  if (content.length > 0) {
+    return {
+      ...message,
+      content,
+    };
+  }
+
+  return {
+    ...message,
+    content: [{ type: "text", text: "[tool calls omitted]" }],
+  };
+}
+
+function stripDanglingAnthropicToolPairs(params: {
+  assistant: AnthropicAssistantMessage;
+  user: AnthropicUserMessage;
+}): ToolPairStripResult {
+  if (!Array.isArray(params.assistant.content) || !Array.isArray(params.user.content)) {
+    return {
+      assistantMessage: params.assistant,
+      userMessage: params.user,
+    };
+  }
+
+  const assistantContent = params.assistant.content as AnthropicContentBlock[];
+  const userContent = params.user.content as AnthropicContentBlock[];
+
+  const toolResultIds = new Set<string>();
+  for (const block of userContent) {
+    if (!block || block.type !== "toolResult" || typeof block.toolUseId !== "string") {
+      continue;
+    }
+    const toolUseId = block.toolUseId.trim();
+    if (toolUseId) {
+      toolResultIds.add(toolUseId);
+    }
+  }
+
+  const retainedToolUseIds = new Set<string>();
+  const nextAssistantContent: AnthropicContentBlock[] = [];
+  for (const block of assistantContent) {
+    if (!block) {
+      continue;
+    }
+    if (block.type !== "toolUse") {
+      nextAssistantContent.push(block);
+      continue;
+    }
+
+    const toolUseId = typeof block.id === "string" ? block.id.trim() : "";
+    if (!toolUseId || !toolResultIds.has(toolUseId)) {
+      continue;
+    }
+
+    retainedToolUseIds.add(toolUseId);
+    nextAssistantContent.push(block);
+  }
+
+  const nextUserContent = userContent.filter((block) => {
+    if (!block) {
+      return false;
+    }
+    if (block.type !== "toolResult") {
+      return true;
+    }
+    if (typeof block.toolUseId !== "string") {
+      return true;
+    }
+    const toolUseId = block.toolUseId.trim();
+    if (!toolUseId) {
+      return true;
+    }
+    return retainedToolUseIds.has(toolUseId);
+  });
+
+  return {
+    assistantMessage: withFallbackAssistantContent(params.assistant, nextAssistantContent),
+    userMessage: {
+      ...params.user,
+      content: nextUserContent,
+    },
+  };
+}
+
 /**
- * Strips dangling tool_use blocks from assistant messages when the immediately
- * following user message does not contain a matching tool_result block.
- * This fixes the "tool_use ids found without tool_result blocks" error from Anthropic.
+ * Strips dangling Anthropic tool_use blocks and their orphaned tool_result blocks
+ * when the pair appears in an assistant turn followed by a user turn.
  */
 function stripDanglingAnthropicToolUses(messages: AgentMessage[]): AgentMessage[] {
   const result: AgentMessage[] = [];
@@ -29,61 +124,25 @@ function stripDanglingAnthropicToolUses(messages: AgentMessage[]): AgentMessage[
       continue;
     }
 
-    const assistantMsg = msg as {
-      content?: AnthropicContentBlock[];
-    };
-
-    // Get the next message to check for tool_result blocks
     const nextMsg = messages[i + 1];
     const nextMsgRole =
       nextMsg && typeof nextMsg === "object"
         ? ((nextMsg as { role?: unknown }).role as string | undefined)
         : undefined;
 
-    // If next message is not user, keep the assistant message as-is
     if (nextMsgRole !== "user") {
       result.push(msg);
       continue;
     }
 
-    // Collect tool_use_ids from the next user message's tool_result blocks
-    const nextUserMsg = nextMsg as {
-      content?: AnthropicContentBlock[];
-    };
-    const validToolUseIds = new Set<string>();
-    if (Array.isArray(nextUserMsg.content)) {
-      for (const block of nextUserMsg.content) {
-        if (block && block.type === "toolResult" && block.toolUseId) {
-          validToolUseIds.add(block.toolUseId);
-        }
-      }
-    }
-
-    // Filter out tool_use blocks that don't have matching tool_result
-    const originalContent = Array.isArray(assistantMsg.content) ? assistantMsg.content : [];
-    const filteredContent = originalContent.filter((block) => {
-      if (!block) {
-        return false;
-      }
-      if (block.type !== "toolUse") {
-        return true;
-      }
-      // Keep tool_use if its id is in the valid set
-      return validToolUseIds.has(block.id || "");
+    const { assistantMessage, userMessage } = stripDanglingAnthropicToolPairs({
+      assistant: msg as AnthropicAssistantMessage,
+      user: nextMsg as AnthropicUserMessage,
     });
 
-    // If all content would be removed, insert a minimal fallback text block
-    if (originalContent.length > 0 && filteredContent.length === 0) {
-      result.push({
-        ...assistantMsg,
-        content: [{ type: "text", text: "[tool calls omitted]" }],
-      } as AgentMessage);
-    } else {
-      result.push({
-        ...assistantMsg,
-        content: filteredContent,
-      } as AgentMessage);
-    }
+    result.push(assistantMessage as AgentMessage);
+    result.push(userMessage as AgentMessage);
+    i += 1;
   }
 
   return result;

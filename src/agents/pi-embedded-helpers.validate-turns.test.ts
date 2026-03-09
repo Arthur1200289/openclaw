@@ -383,6 +383,121 @@ describe("validateAnthropicTurns strips dangling tool_use blocks", () => {
     expect(assistantContent).toEqual([{ type: "text", text: "I'll check that" }]);
   });
 
+  it("also strips orphaned toolResult blocks when toolUse is removed", () => {
+    const msgs = asMessages([
+      { role: "user", content: [{ type: "text", text: "Use tool" }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "toolUse", id: "tool-1", name: "test", input: {} },
+          { type: "text", text: "I'll check that" },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "toolResult",
+            toolUseId: "tool-1",
+            content: [{ type: "text", text: "Result" }],
+          },
+          { type: "text", text: "Hello" },
+        ],
+      },
+    ]);
+
+    const result = validateAnthropicTurns(msgs);
+
+    expect(result).toHaveLength(3);
+    const assistantContent = (result[1] as { content?: unknown[] }).content;
+    expect(assistantContent).toEqual([{ type: "text", text: "I'll check that" }]);
+
+    const userContent = (result[2] as { content?: unknown[] }).content;
+    expect(userContent).toEqual([{ type: "text", text: "Hello" }]);
+  });
+
+  it("keeps toolResult blocks when matching toolUse is retained", () => {
+    const msgs = asMessages([
+      { role: "user", content: [{ type: "text", text: "Use tools" }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "toolUse", id: "tool-1", name: "test", input: {} },
+          { type: "toolUse", id: "tool-2", name: "test", input: {} },
+          { type: "text", text: "Done" },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "toolResult",
+            toolUseId: "tool-1",
+            content: [{ type: "text", text: "Result 1" }],
+          },
+          {
+            type: "toolResult",
+            toolUseId: "tool-x",
+            content: [{ type: "text", text: "Result X" }],
+          },
+          { type: "text", text: "Thanks" },
+        ],
+      },
+    ]);
+
+    const result = validateAnthropicTurns(msgs);
+
+    const assistantContent = (result[1] as { content?: unknown[] }).content;
+    expect(assistantContent).toEqual([
+      { type: "toolUse", id: "tool-1", name: "test", input: {} },
+      { type: "text", text: "Done" },
+    ]);
+
+    const userContent = (result[2] as { content?: unknown[] }).content;
+    expect(userContent).toEqual([
+      {
+        type: "toolResult",
+        toolUseId: "tool-1",
+        content: [{ type: "text", text: "Result 1" }],
+      },
+      { type: "text", text: "Thanks" },
+    ]);
+  });
+
+  it("keeps user toolResult blocks without toolUseId unchanged", () => {
+    const msgs = asMessages([
+      { role: "user", content: [{ type: "text", text: "Use tool" }] },
+      {
+        role: "assistant",
+        content: [{ type: "toolUse", id: "tool-1", name: "test", input: {} }],
+      },
+      {
+        role: "user",
+        content: [
+          {
+            type: "toolResult",
+            content: [{ type: "text", text: "Legacy shape without id" }],
+          },
+          { type: "text", text: "Hello" },
+        ],
+      },
+    ]);
+
+    const result = validateAnthropicTurns(msgs);
+
+    const assistantContent = (result[1] as { content?: unknown[] }).content;
+    expect(assistantContent).toEqual([{ type: "text", text: "[tool calls omitted]" }]);
+
+    const userContent = (result[2] as { content?: unknown[] }).content;
+    expect(userContent).toEqual([
+      {
+        type: "toolResult",
+        content: [{ type: "text", text: "Legacy shape without id" }],
+      },
+      { type: "text", text: "Hello" },
+    ]);
+  });
+
   it("should preserve tool_use blocks with matching tool_result", () => {
     const msgs = asMessages([
       { role: "user", content: [{ type: "text", text: "Use tool" }] },
@@ -510,5 +625,6 @@ describe("validateAnthropicTurns strips dangling tool_use blocks", () => {
     expect(() => validateAnthropicTurns(msgs)).not.toThrow();
     const result = validateAnthropicTurns(msgs);
     expect(result).toHaveLength(3);
+    expect((result[1] as { content?: unknown }).content).toBe("legacy-content");
   });
 });
