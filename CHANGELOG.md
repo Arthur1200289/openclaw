@@ -2,6 +2,12 @@
 
 Docs: https://docs.openclaw.ai
 
+## Unreleased
+
+### Fixes
+
+- Discord/preflight: log dropped bot messages at debug level with the bot's username and a config hint (`channels.discord.allowBots`) so users can diagnose silent message drops without enabling verbose logging. (#40267)
+
 ## 2026.3.8
 
 ### Changes
