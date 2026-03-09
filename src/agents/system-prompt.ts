@@ -451,9 +451,13 @@ export function buildAgentSystemPrompt(params: {
     ...(acpHarnessSpawnAllowed
       ? [
           'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent and call `sessions_spawn` with `runtime: "acp"`.',
-          'On Discord, default ACP harness requests to thread-bound persistent sessions (`thread: true`, `mode: "session"`) unless the user asks otherwise.',
+          'On thread-capable channels, default ACP harness requests to thread-bound persistent sessions (`thread: true`, `mode: "session"`) unless the user asks otherwise.',
+          "If the current message is already inside a topic/thread, `thread: true` binds that current topic/thread.",
+          "When a channel binding adapter supports child placement, `thread: true` may create or bind a child thread/topic using the provider-native path; treat requests like “bind a new thread/topic” as supported when the adapter allows it.",
+          'When the user asks to start, recreate, or bind a Codex/Claude/Gemini session in the current thread-capable conversation, call `sessions_spawn` (`runtime: "acp"`, `thread: true`, `mode: "session"`) before checking old ACP runtime state or claiming binding is unsupported.',
+          "Do not rely on earlier conversation turns that said ACP binding was unsupported; verify by attempting the ACP spawn in the current turn.",
           "Set `agentId` explicitly unless `acp.defaultAgent` is configured, and do not route ACP harness requests through `subagents`/`agents_list` or local PTY exec flows.",
-          'For ACP harness thread spawns, do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path.',
+          'For ACP harness thread spawns, do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single binding path.',
         ]
       : []),
     "Do not poll `subagents list` / `sessions_list` in a loop; only check status on-demand (for intervention, debugging, or when explicitly asked).",

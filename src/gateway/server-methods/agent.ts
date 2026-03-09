@@ -80,6 +80,19 @@ function isGatewayErrorShape(value: unknown): value is { code: string; message: 
   return typeof candidate.code === "string" && typeof candidate.message === "string";
 }
 
+function resolveFirstTrimmedString(...candidates: unknown[]): string | undefined {
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string") {
+      continue;
+    }
+    const trimmed = candidate.trim();
+    if (trimmed) {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
+
 async function runSessionResetFromAgent(params: {
   key: string;
   reason: "new" | "reset";
@@ -461,7 +474,42 @@ export const agentHandlers: GatewayRequestHandlers = {
       resolvedGroupId = resolvedGroupId || inheritedGroup?.groupId;
       resolvedGroupChannel = resolvedGroupChannel || inheritedGroup?.groupChannel;
       resolvedGroupSpace = resolvedGroupSpace || inheritedGroup?.groupSpace;
-      const deliveryFields = normalizeSessionDeliveryFields(entry);
+      const explicitSessionChannel = resolveFirstTrimmedString(
+        request.replyChannel,
+        request.channel,
+      );
+      const explicitSessionTo = resolveFirstTrimmedString(request.replyTo, request.to);
+      const explicitSessionAccountId = resolveFirstTrimmedString(
+        request.replyAccountId,
+        request.accountId,
+      );
+      const explicitSessionThreadId = resolveFirstTrimmedString(request.threadId);
+      const explicitRouteProvided = Boolean(
+        explicitSessionChannel || explicitSessionTo || explicitSessionAccountId,
+      );
+      const deliveryFields = normalizeSessionDeliveryFields({
+        channel: entry?.channel,
+        lastChannel: explicitSessionChannel ?? entry?.lastChannel,
+        lastTo: explicitSessionTo ?? entry?.lastTo,
+        lastAccountId: explicitSessionAccountId ?? entry?.lastAccountId,
+        lastThreadId:
+          explicitSessionThreadId ||
+          (explicitRouteProvided
+            ? undefined
+            : (entry?.lastThreadId ?? entry?.deliveryContext?.threadId ?? entry?.origin?.threadId)),
+        deliveryContext:
+          explicitSessionChannel ||
+          explicitSessionTo ||
+          explicitSessionAccountId ||
+          explicitSessionThreadId
+            ? {
+                channel: explicitSessionChannel,
+                to: explicitSessionTo,
+                accountId: explicitSessionAccountId,
+                threadId: explicitSessionThreadId,
+              }
+            : entry?.deliveryContext,
+      });
       const nextEntryPatch: SessionEntry = {
         sessionId,
         updatedAt: now,
@@ -475,6 +523,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         lastChannel: deliveryFields.lastChannel ?? entry?.lastChannel,
         lastTo: deliveryFields.lastTo ?? entry?.lastTo,
         lastAccountId: deliveryFields.lastAccountId ?? entry?.lastAccountId,
+        lastThreadId: deliveryFields.lastThreadId,
         modelOverride: entry?.modelOverride,
         providerOverride: entry?.providerOverride,
         label: labelValue,

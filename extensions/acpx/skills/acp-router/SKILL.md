@@ -1,6 +1,6 @@
 ---
 name: acp-router
-description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, or ACP harness work into either OpenClaw ACP runtime sessions or direct acpx-driven sessions ("telephone game" flow). For coding-agent thread requests, read this skill first, then use only `sessions_spawn` for thread creation.
+description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, or ACP harness work into either OpenClaw ACP runtime sessions or direct acpx-driven sessions ("telephone game" flow). For coding-agent thread/topic requests on Discord, Feishu, or Telegram, read this skill first, then use only `sessions_spawn` for thread binding.
 user-invocable: false
 ---
 
@@ -21,6 +21,7 @@ Mandatory preflight for coding-agent thread requests:
 
 - Before creating any thread for Pi/Claude/Codex/OpenCode/Gemini work, read this skill first in the same turn.
 - After reading, follow `OpenClaw ACP runtime path` below; do not use `message(action="thread-create")` for ACP harness thread spawn.
+- If the user asks to start, recreate, or rebind the current Feishu/Telegram conversation, do not trust earlier turns that claimed binding was unsupported; retry the ACP runtime path in the current turn.
 
 ## Mode selection
 
@@ -69,6 +70,7 @@ Required behavior:
 4. Put requested work in `task` so the ACP session gets it immediately.
 5. Set `agentId` explicitly unless ACP default agent is known.
 6. Do not ask user to run slash commands or CLI when this path works directly.
+7. For explicit bind/rebind/recreate requests in the current Feishu/Telegram conversation, call `sessions_spawn` before checking or reviving any direct `acpx` session.
 
 Example:
 
@@ -93,12 +95,13 @@ When the user asks to start a coding harness in a thread (for example "start a c
 Required behavior when ACP backend is unavailable:
 
 1. Do not immediately ask the user to pick an alternate path.
-2. First attempt automatic local repair:
+2. Do not switch to direct `acpx` just because conversation history mentioned an old unsupported-path error; only do so after a fresh `sessions_spawn` attempt in the current turn fails concretely.
+3. First attempt automatic local repair:
    - ensure plugin-local pinned acpx is installed in `extensions/acpx`
    - verify `${ACPX_CMD} --version`
-3. After reinstall/repair, restart the gateway and explicitly offer to run that restart for the user.
-4. Retry ACP thread spawn once after repair.
-5. Only if repair+retry fails, report the concrete error and then offer fallback options.
+4. After reinstall/repair, restart the gateway and explicitly offer to run that restart for the user.
+5. Retry ACP thread spawn once after repair.
+6. Only if repair+retry fails, report the concrete error and then offer fallback options.
 
 When offering fallback, keep ACP first:
 

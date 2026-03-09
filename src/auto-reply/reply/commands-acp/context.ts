@@ -38,6 +38,51 @@ export function resolveAcpCommandThreadId(params: HandleCommandsParams): string 
   return threadId || undefined;
 }
 
+export function resolveAcpCommandCurrentMessageId(
+  params: HandleCommandsParams,
+): string | undefined {
+  return (
+    normalizeString(params.ctx.MessageSidFull) ||
+    normalizeString(params.ctx.MessageSid) ||
+    normalizeString(params.ctx.MessageSidFirst) ||
+    normalizeString(params.ctx.MessageSidLast) ||
+    undefined
+  );
+}
+
+function resolveNativeConversationId(params: HandleCommandsParams): string | undefined {
+  const nativeConversationId = normalizeString(params.ctx.NativeChannelId);
+  return nativeConversationId || undefined;
+}
+
+function isThreadScopedConversationId(conversationId: string | undefined): boolean {
+  return (
+    typeof conversationId === "string" &&
+    (conversationId.includes(":thread:") || conversationId.includes(":topic:"))
+  );
+}
+
+function resolveFeishuCurrentThreadConversationId(
+  params: HandleCommandsParams,
+): string | undefined {
+  if (resolveAcpCommandChannel(params) !== "feishu") {
+    return undefined;
+  }
+  const nativeConversationId = resolveNativeConversationId(params);
+  if (isThreadScopedConversationId(nativeConversationId)) {
+    return nativeConversationId;
+  }
+  const threadParentId = normalizeString(params.ctx.ThreadParentId);
+  const currentMessageId = resolveAcpCommandCurrentMessageId(params);
+  if (!threadParentId || !currentMessageId) {
+    return undefined;
+  }
+  // Feishu follow-up events can omit root_id while still remaining inside the
+  // current topic. In that case, anchor the thread binding to the current
+  // message until the plugin records the native thread alias.
+  return `${threadParentId}:thread:${currentMessageId}`;
+}
+
 export function resolveAcpCommandConversationId(params: HandleCommandsParams): string | undefined {
   const channel = resolveAcpCommandChannel(params);
   if (channel === "telegram") {
@@ -64,6 +109,14 @@ export function resolveAcpCommandConversationId(params: HandleCommandsParams): s
         }) ?? threadId
       );
     }
+  }
+  const feishuCurrentThreadConversationId = resolveFeishuCurrentThreadConversationId(params);
+  if (feishuCurrentThreadConversationId) {
+    return feishuCurrentThreadConversationId;
+  }
+  const nativeConversationId = resolveNativeConversationId(params);
+  if (nativeConversationId) {
+    return nativeConversationId;
   }
   return resolveConversationIdFromTargets({
     threadId: params.ctx.MessageThreadId,
@@ -136,13 +189,16 @@ export function resolveAcpCommandBindingContext(params: HandleCommandsParams): {
   threadId?: string;
   conversationId?: string;
   parentConversationId?: string;
+  currentMessageId?: string;
 } {
   const parentConversationId = resolveAcpCommandParentConversationId(params);
+  const currentMessageId = resolveAcpCommandCurrentMessageId(params);
   return {
     channel: resolveAcpCommandChannel(params),
     accountId: resolveAcpCommandAccountId(params),
     threadId: resolveAcpCommandThreadId(params),
     conversationId: resolveAcpCommandConversationId(params),
     ...(parentConversationId ? { parentConversationId } : {}),
+    ...(currentMessageId ? { currentMessageId } : {}),
   };
 }
